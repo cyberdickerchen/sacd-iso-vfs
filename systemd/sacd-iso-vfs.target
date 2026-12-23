@@ -1,0 +1,8 @@
+# All sacd-iso-vfs instances (sacd-iso-vfs@<source>.service).
+# `systemctl restart sacd-iso-vfs.target` restarts them all.
+[Unit]
+Description=sacd-iso-vfs: all sources under /mnt/sacd-iso-vfs
+Documentation=https://github.com/cyberdickerchen/sacd-iso-vfs
+
+[Install]
+WantedBy=multi-user.target

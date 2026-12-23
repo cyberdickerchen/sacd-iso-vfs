@@ -1,0 +1,14 @@
+# sacd-iso-vfs sources, one per line. Each is mounted at
+# /mnt/sacd-iso-vfs/<mount>-<parent>-<folder> (lower case, spaces as _) by its own instance.
+# Append new sources at the end (a name clash suffix depends on the order).
+#   source   = <path>   expected to be there: the guard logs it as a failure when not
+#   optional = <path>   may be offline (e.g. a network share): not reported as a failure
+# then run: sudo sacd-iso-vfs-sources sync
+#source   = /srv/music/SACD
+#optional = /mnt/nas/Music/SACD
+
+# options for every instance (then: sudo systemctl restart sacd-iso-vfs.target)
+#option = no_multichannel      # only stereo (discs without stereo still show what they have)
+#option = no_stereo            # only multichannel, likewise
+#option = cache_timeout=300    # close an ISO that was not used for this many seconds
+#option = log_level=warning    # quiet, error, warning, info (default), verbose, debug or trace

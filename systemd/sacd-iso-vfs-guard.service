@@ -1,0 +1,8 @@
+[Unit]
+Description=sacd-iso-vfs guard: recover hung mounts
+Documentation=https://github.com/cyberdickerchen/sacd-iso-vfs
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/sacd-iso-vfs-guard
+TimeoutStartSec=15min

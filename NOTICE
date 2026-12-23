@@ -1,0 +1,58 @@
+sacd-iso-vfs is derived from sacd-vfs, a part of DSD-Nexus by Alexander Wichers
+(https://github.com/wichers/dsd-nexus, commit b3f443d, version 0.1.83), licensed under the
+GNU Lesser General Public License, version 2.1 or later. It is an independent, modified version,
+not the original, and not endorsed by its author. Please don't report problems with it there.
+
+Taken from DSD-Nexus: src/ (there extras/sacd-vfs/), libs/libsacdvfs, and the parts of libs/libsacd, libs/libdst and
+libs/libsautil these need. Nothing else of DSD-Nexus is included.
+
+Changed in 2026 by cyberdickerchen (each changed file says so at its top):
+  libs/libdst/src/decoder.c      length-1 probability tables; Rice codes with long runs; no reads of
+                                 stale data past a frame's end; errors in the filter and probability
+                                 tables end the frame; stored (uncompressed) frames; no messages to
+                                 stderr
+  libs/libsacd/src/sacd_charset.c/.h
+                                 texts are read only up to the end of their field; character sets that
+                                 glibc has; no Windows code
+  libs/libsacd/src/sacd_master_toc.c, sacd_area_toc.c/.h
+                                 every length, count and offset from the disc is checked; the number of
+                                 texts is kept for each text channel; bounded access list
+  libs/libsacd/src/sacd_input_file.c, sacd_input.h
+                                 a short read is an error, and so is one past the end of the file; the
+                                 sector format is detected once, at all copies of the table of contents
+  libs/libsacd/src/sacd.c, include/libsacd/sacd.h
+                                 the other copies of the tables of contents are used when one is bad; one
+                                 good area is enough; "this file can't be read" and "this is no SACD"
+                                 are different errors; sacd_take_read_failure(), sacd_area_unreadable(),
+                                 sacd_get_toc_offset()
+  libs/libsacd/src/sacd_dst_reader.c/.h
+                                 reads on after damaged and unreadable sectors, bounded search, packets
+                                 stay inside their sector, missing frames are reported
+  libs/libsacdvfs/src/sacd_overlay.c, include/libsacdvfs/sacd_overlay.h
+                                 rewritten: album layout, covers and booklets, sources that go offline,
+                                 ISOs that can't be read, files that change, access only inside the
+                                 source folder
+  libs/libsacdvfs/src/sacd_vfs.c, sacd_id3.c/.h, include/libsacdvfs/sacd_vfs.h
+                                 largely rewritten: read-only, exact bytes at every position, damaged
+                                 frames as silence, end-of-track data, locking, bounded and more
+                                 complete tags; decoding in one thread per open file
+  src/fuse_main.c, fuse_ops.c/.h
+                                 rewritten: Linux only, read-only, foreground; mounted before the source
+                                 is looked at; mount options passed on; shorter caches
+  libs/id3dev/src/id3v2/id3v2.c, id3v2Frame.c
+                                 missing NULL checks
+  libs/libsautil/export.h        replaced (nothing is exported here)
+Removed: the PS3 drive and network readers, the write path (saving tags), XML sidecar files, the
+multi-threaded decoder, Windows and macOS code in src/, libs/libsacdvfs and sacd_charset.c, and the files nothing here
+uses (in libs/libsautil among others sxmlc, getopt, base64, thread pool, buffer pool and path functions;
+in libs/id3dev the ID3v1 functions).
+New: libs/libsacdvfs/src/sacd_source.c/.h (access to the source folder), sacd_tags.c/.h (tags.txt), the
+scripts, systemd units, Makefile, tests and README, (c) 2026 cyberdickerchen, LGPL 2.1 or later.
+
+Other parts, each under its own licence as stated in the files:
+  libs/libdst/src/decoder.c      from FFmpeg, (c) 2014 Peter Ross, LGPL 2.1 or later
+  libs/libsautil                 mostly from FFmpeg's libavutil, LGPL 2.1 or later;
+                                 compat.h from libFLAC, (c) 2012-2025 Xiph.Org Foundation,
+                                 BSD 3-clause
+  libs/id3dev                    https://github.com/definitelyewan/id3dev (commit 7530939),
+                                 (c) 2024 Ewan Jones, MIT (libs/id3dev/LICENSE)

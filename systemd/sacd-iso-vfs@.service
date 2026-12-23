@@ -1,0 +1,44 @@
+# One sacd-iso-vfs instance per source folder (list: /etc/sacd-iso-vfs/sacd-iso-vfs.conf;
+# names and management: sacd-iso-vfs-sources). Mounted at /mnt/sacd-iso-vfs/%i.
+[Unit]
+Description=sacd-iso-vfs: SACD ISOs as DSF files (source %i)
+Documentation=https://github.com/cyberdickerchen/sacd-iso-vfs
+After=local-fs.target remote-fs.target
+PartOf=sacd-iso-vfs.target
+# never give up. (An offline source is no reason to stop: the mount then gives I/O errors.)
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStartPre=-/bin/fusermount3 -uz /mnt/sacd-iso-vfs/%i
+ExecStart=/usr/local/bin/sacd-iso-vfs-sources exec %i
+# Type=simple counts as started at once. Wait until it is mounted, so that units ordered after this one
+# (your player, via a drop-in: see the README) find the mount. That takes no time, and doesn't depend on
+# the source; if it doesn't happen within 60 s, the start has failed. (Read from mountinfo:
+# `mountpoint` would stat the mount and hang on a frozen daemon.)
+ExecStartPost=/bin/sh -c 'for i in $(seq 60); do grep -q " /mnt/sacd-iso-vfs/%i " /proc/self/mountinfo && exit 0; kill -0 $$MAINPID 2>/dev/null || exit 1; sleep 1; done; exit 1'
+ExecStopPost=-/bin/fusermount3 -uz /mnt/sacd-iso-vfs/%i
+Restart=always
+RestartSec=10
+TimeoutStartSec=180
+TimeoutStopSec=20
+LimitNOFILE=65536
+# far more than it ever needs (some MB, and about 1 MB per open file): if it did go wrong, it would be
+# restarted, instead of taking the memory of the whole system
+MemoryMax=1G
+# it parses untrusted files as root (needed to mount for all users): keep only what that takes. No
+# option here may create a mount namespace (ProtectSystem=, PrivateTmp=, ...): the mount would be
+# invisible outside it.
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_DAC_READ_SEARCH
+RestrictAddressFamilies=AF_UNIX
+RestrictRealtime=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+MemoryDenyWriteExecute=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+Nice=-5
+
+[Install]
+WantedBy=sacd-iso-vfs.target
