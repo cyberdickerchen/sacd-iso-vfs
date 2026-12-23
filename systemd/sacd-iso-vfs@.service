@@ -13,7 +13,7 @@ Type=simple
 ExecStartPre=-/bin/fusermount3 -uz /mnt/sacd-iso-vfs/%i
 ExecStart=/usr/local/bin/sacd-iso-vfs-sources exec %i
 # Type=simple counts as started at once. Wait until it is mounted, so that units ordered after this one
-# (your player, via a drop-in: see the README) find the mount. That takes no time, and doesn't depend on
+# (a media server, via a drop-in: see the README) find the mount. That takes no time, and doesn't depend on
 # the source; if it doesn't happen within 60 s, the start has failed. (Read from mountinfo:
 # `mountpoint` would stat the mount and hang on a frozen daemon.)
 ExecStartPost=/bin/sh -c 'for i in $(seq 60); do grep -q " /mnt/sacd-iso-vfs/%i " /proc/self/mountinfo && exit 0; kill -0 $$MAINPID 2>/dev/null || exit 1; sleep 1; done; exit 1'

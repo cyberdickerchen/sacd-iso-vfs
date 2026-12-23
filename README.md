@@ -1,9 +1,10 @@
 # sacd-iso-vfs
 
-SACD ISO images as DSF files, for music players and servers: no extracting, no second copy.
+Play SACD ISO images with software that only knows DSF files.
 
-A read-only FUSE filesystem for Linux that shows a folder of SACD ISOs as folders of DSF files, stereo
-and multichannel, decoded on demand. Your ISOs are only ever read.
+`sacd-iso-vfs` is a read-only FUSE filesystem for Linux. Point it at a folder of SACD ISOs, and a second folder
+appears in which every disc is an album of ordinary `.dsf` files, stereo and multichannel. They are decoded while
+they are being read: nothing is extracted, there is no second copy, and the ISOs are never touched.
 
 Version 0.9, the first public release.
 
@@ -20,91 +21,82 @@ It doesn't rip discs or remove any protection: it reads ISO images you already h
 It is derived from `sacd-vfs` in [DSD-Nexus](https://github.com/wichers/dsd-nexus) by Alexander Wichers,
 with a corrected DST decoder and a different folder layout; see `NOTICE`.
 
-## Requirements
+## Installation
 
-Debian 13; other systems with Linux 5.8, libfuse 3.12 or newer should work but are untested:
+It needs Linux 5.8 and libfuse 3.12 or newer. It was built and tested on Debian 13 (x86-64). Other distributions should
+work but are untested, and so are the included settings for ARM and RISC-V.
 
 ```sh
-sudo apt install build-essential pkg-config libfuse3-dev      # build
-sudo apt install fuse3 python3                                # run
+sudo apt install build-essential pkg-config libfuse3-dev      # to build
+sudo apt install fuse3 python3                                # to run
+
+git clone https://github.com/cyberdickerchen/sacd-iso-vfs.git
+cd sacd-iso-vfs
+make
 ```
 
-It needs Linux 5.8 and libfuse 3.12 or newer. Built and tested on x86-64. Settings for other CPUs (ARM, RISC-V) are included but untested.
-
-## Install
+To try it without installing anything, mount a folder by hand:
 
 ```sh
-git clone https://github.com/cyberdickerchen/sacd-iso-vfs && cd sacd-iso-vfs
-make
-sudo make install          # programs to /usr/local/bin (or PREFIX=...), units to /etc/systemd/system,
-                           # /etc/sacd-iso-vfs/sacd-iso-vfs.conf if there is none yet
-sudo editor /etc/sacd-iso-vfs/sacd-iso-vfs.conf        # list your source folders
+mkdir /tmp/view
+./sacd-iso-vfs ~/Music/SACD /tmp/view        # stays in the foreground
+fusermount3 -u /tmp/view                     # in another terminal, to end it
+```
+
+To have it running permanently, install the systemd units:
+
+```sh
+sudo make install                                      # to /usr/local, or PREFIX=...
+sudo editor /etc/sacd-iso-vfs/sacd-iso-vfs.conf        # list your folders, see below
 sudo systemctl daemon-reload
 sudo systemctl enable --now sacd-iso-vfs.target
-sudo sacd-iso-vfs-sources sync                         # start one instance per source
+sudo sacd-iso-vfs-sources sync                         # mounts every folder in the list
 sudo systemctl enable --now sacd-iso-vfs-guard.timer
 ```
 
-Then add `/mnt/sacd-iso-vfs` to your player's library once. New sources appear below it.
-
-After changing the source list, run `sacd-iso-vfs-sources sync` again. It starts new instances, stops
-and disables removed ones, and exits with an error if an instance failed to start. A source that is
-offline counts as started: it is served as soon as it is there. If you forget it after removing a
-source, the guard stops that source's instance a few minutes later; new sources start only with `sync`.
-
-To try it without installing: `./sacd-iso-vfs /path/to/ISOs /some/empty/folder`, and
-`fusermount3 -u /some/empty/folder` to end it. Add `-o allow_other` to let other users read it; if you
-aren't root, that needs the line `user_allow_other` in `/etc/fuse.conf`.
+The result is under `/mnt/sacd-iso-vfs/`, one folder per source. Use that as the music folder in your media server or
+player, but read [When paths change](#when-paths-change) first.
 
 ## Configuration
 
 `/etc/sacd-iso-vfs/sacd-iso-vfs.conf`:
 
 ```
-source   = /srv/music/SACD           # expected to be there: the guard logs it as a failure when not
-optional = /mnt/nas/Music/SACD       # may be offline (a network share): not counted as a failure
+source   = /srv/music/SACD           # one line per folder
+optional = /mnt/nas/Music/SACD       # the same, for one that may be offline
 
-option = no_multichannel             # optional: only stereo; or no_stereo
+#option  = no_multichannel           # only stereo, or no_stereo for only multichannel
 ```
 
-Other options: `cache_timeout=N` closes an ISO that was not used for N seconds (default 300), `log_level=L`
-with `quiet`, `error`, `warning`, `info` (default), `verbose`, `debug` or `trace`. (The guard reads one
-track every 2 minutes, so one ISO per source stays open.)
+- After changing the list of folders, run `sudo sacd-iso-vfs-sources sync`. After changing an `option`,
+  `sudo systemctl restart sacd-iso-vfs.target`.
+- `optional` only means that the guard doesn't log it as a failure when the folder is away.
+- A disc that has only one of the two areas is always shown. Two more options: `cache_timeout=N` closes an ISO that was
+  not used for N seconds (default 300), and `log_level=L` takes `quiet`, `error`, `warning`, `info` (default), `verbose`,
+  `debug` or `trace`.
+- `#` starts a comment at the beginning of a line or after a space; `/music/#1 Hits` is fine.
+- Every source has its own process, so a dead network share doesn't affect the others. For the same reason, list each
+  network share separately, and list a folder *inside* the share, not its mount point: an unmounted mount point is just an
+  empty folder.
+- Sources can't contain each other or `/mnt/sacd-iso-vfs`.
 
-`#` starts a comment at the beginning of a line or after a space, so a path can contain `#` but
-not ` #`. After changing an `option`, run `sudo systemctl restart sacd-iso-vfs.target`.
+### Names of the sources
 
-Each source gets its own process (`sacd-iso-vfs@<name>.service`), so a hanging or offline
-source affects only itself. If the source folder is itself a mount point and its share isn't mounted at
-the start, its empty folder is still there and the mount looks empty: list a folder inside the share
-instead. A share that is mounted *inside* a source folder is shown as a part of it. When it drops, its
-folder gives I/O errors, not an empty listing, but only if it was seen mounted since the instance started:
-better list each share as a source of its own. (After taking such a mount away for good, restart the
-instance.) A source can't be listed twice or inside another one, and it must not contain
-`/mnt/sacd-iso-vfs` (so not `/mnt` or `/`): the filesystem would read its own mount.
-
-Names are `<mount>-<parent>-<folder>`, lower case, with spaces and any other character outside
-`a-z 0-9 _ . -` as `_`: the last part of the mount point the folder lives on (`root` for `/`; mount
-points come from `/proc/self/mountinfo` and `/etc/fstab`, so an offline share keeps its name), the
-folder holding it (left out when that is the mount point) and the folder itself. Accents are
-dropped (`Ä` → `a`). A part that loses letters which have no plain Latin form (Cyrillic, Japanese,
-but also `ø`, `ß`) keeps what is left and gets `x` and a short hash, so different names stay
-different (`Björk` → `bjork`, `Bjørk` → `bj_rk_x…`). Names are at most 200 characters. Examples:
+A source appears as `<mount>-<parent>-<folder>`, in lower case and with `_` for spaces and special characters:
 
 ```
 /mnt/usb_ssd/Music/SACD ISOs  ->  /mnt/sacd-iso-vfs/usb_ssd-music-sacd_isos
 /srv/music/SACD               ->  /mnt/sacd-iso-vfs/root-music-sacd
 ```
 
-`sync` stores each name once derived (`/etc/sacd-iso-vfs/names`, `name<TAB>path`), because it
-is part of every path your player keeps: it doesn't change when a share happens to be offline, or
-when another source is removed. A name that clashes with an existing one gets `-2`, `-3`. The names
-of removed sources stay reserved, so a new source never takes over paths your player still holds
-for an old one; delete a line there to free its name (`sync` only ever adds lines). Add a network
-share that is mounted outside `/etc/fstab` (a `.mount` unit, gvfs) while it is online, or its name is derived as if it were on `/`.
+`<mount>` is the last part of the mount point the folder is on (`root` for `/`); `<parent>` is left out when it
+is the mount point itself. Accents are dropped; a part with letters that have no plain Latin form gets a short
+hash instead, so that different names stay different. A clash gets `-2`.
 
-`sacd-iso-vfs-sources list` shows the names, `systemctl restart sacd-iso-vfs.target`
-restarts all instances.
+Music libraries remember files by their path, so a name never changes once it is given, and isn't handed to
+another source later. The names are kept in `/etc/sacd-iso-vfs/names`; delete a line there to free one.
+Add a network share while it is mounted, unless it is in `/etc/fstab`: otherwise its name is made as if it
+were on `/`. `sacd-iso-vfs-sources list` shows them all.
 
 ## Folder layout
 
@@ -164,8 +156,8 @@ A set with discs missing is numbered by what is there, in the right order (discs
 
 ### When paths change
 
-A player knows an album by its path: play counts, edits and playlists hang on it. The path of an album
-depends on what else is in its folder, so **arrange the folders before you add them to a player**:
+Music libraries know an album by its path: play counts, edits and playlists hang on it. Here, the path also
+depends on what else is in the folder, so **arrange the folders before you add them to a library**:
 
 - A second ISO in a folder moves the first one: from `Stereo/` to `Stereo/Disc 1/`, or, if they are
   different albums, to `<album title>/Stereo/`.
@@ -197,16 +189,15 @@ folder itself gives I/O errors (in cases 2 and 3).
 
 ### Why this layout
 
-Many music servers group a multi-disc set only when each disc's tracks sit directly in a
-folder named like `Disc 1` / `CD1` under one album folder. With the area folder above the disc
-folders, `Stereo` and `Multi-channel` each form one complete album, which servers can show as two
-versions of it.
+Many media servers treat several discs as one album only when the tracks are directly in folders like `Disc 1` or `CD1`
+below one album folder. With the area above the disc folders, `Stereo` and `Multi-channel` each form a complete album:
+two versions of the same one.
 
 ## Covers and booklets
 
 Images and PDFs next to the ISO (`jpg jpeg png gif bmp webp tif tiff pdf`) also
-appear in every area and disc folder, because many players take cover art
-and booklets only from the folder the tracks are in. Those in a `Scans/` subfolder
+appear in every area and disc folder, because many programs only look next to
+the tracks. Those in a `Scans/` subfolder
 appear as `Scans - <name>`. With several albums in one folder (case 3), every album gets all images of
 the folder: nothing tells which belongs to which.
 
@@ -242,7 +233,7 @@ track 2 artist = Jennie Tourel / Leonard Bernstein / New York Philharmonic
 - `[disc N]` starts a section for one disc; `track N <key> = …` sets one track
   (before any `[disc]` section: that track number on every disc). The most
   specific value wins (album-wide < disc < track < disc + track).
-- Several artists: use the separator your player splits at, often ` / `.
+- Several artists: use the separator that your software splits at, often ` / `.
 - Disc number and count come from the layout (`Disc N.iso`, or the grouping
   described above) unless set here.
 - Stereo and multichannel files get the same tags.
@@ -258,62 +249,58 @@ track 2 artist = Jennie Tourel / Leonard Bernstein / New York Philharmonic
 - A `tags.txt` that can't be read (an I/O error) gives I/O errors for the tracks:
   other tags would look like a change.
 
-## Who can read the mount
+## Who can read the files
 
-The instances run as root and mount with `allow_other`, so that a player running as its own user can
-read them. **Every listed source is therefore readable by every local user**, whatever the
-permissions of the source folder say. Don't list a folder that some users must not see.
+The services run as root, and the mounted folders are readable for everybody, so that a media server with its own user
+account can use them. **That means every local user can read every listed source**, whatever the permissions of the
+original folder are. Don't list a folder that some users must not see. Symlinks that lead out of a source are hidden for
+this reason.
 
-## When a source goes offline
+When you start the program by hand as a normal user, only you can read the mount. Add `-o allow_other` to change that,
+which needs `user_allow_other` in `/etc/fuse.conf`.
 
-While a source can't be reached (a share drops, a server reboots, it isn't there yet at boot), its
-folders and files give I/O errors. They don't look empty or deleted, so that a player doesn't take the
-music for removed, and a track that is being read doesn't go on as silence. The mount works again by
-itself once the source is back. A source that hangs instead makes its mount hang, and nothing else.
+## Offline sources and changed files
 
-An instance mounts without waiting for its source. While it doesn't run, its bare folder below
-`/mnt/sacd-iso-vfs` has no permissions (mode 000): a player that isn't root is refused, instead of finding
-it empty.
+While a source can't be reached (a share drops, a server reboots, it isn't there yet at boot), its folders and files give
+I/O errors. They don't look empty or deleted, because many programs would then remove the albums from their library, and a
+track that is being read doesn't go on as silence. When the source is back, everything works again by itself. Still, don't
+run a "remove missing files" clean-up while a source is offline. A source that hangs instead of failing makes its own mount
+hang, and nothing else.
 
-A file that is replaced or changed while a player has it open gives an I/O error until it is opened
-again; then it has the new content. An ISO that is still being copied appears as soon as its tables of
-contents are there; reading what is still missing is an I/O error. So is anything behind the end of an
-ISO that was cut off.
+A share that is mounted *inside* a source gives I/O errors, too, when it drops, but only if it was seen mounted since the
+start. It is better to list it as a source of its own.
 
-A file or folder that the program has no permission to read (on a share that doesn't let root in, say) is
-shown and gives I/O errors, and the log says so once.
+An ISO that is still being copied appears as soon as its tables of contents are there; reading what is missing is an I/O
+error, and so is anything behind the end of an ISO that was cut off. A file that is replaced while it is being played gives
+an error until it is opened again. Files that the program may not read, on a share that doesn't let root in for example, are
+shown but give errors, and the log says so once.
+
+FUSE can't send change notifications, so software that watches folders won't notice new ISOs or an edited `tags.txt` by
+itself: start its rescan by hand.
 
 ## The guard
 
-`sacd-iso-vfs-guard` runs every 2 minutes (`sacd-iso-vfs-guard.timer`). systemd
-already restarts a crashed instance; the guard handles one that is alive but hangs. Per instance it
-lists the mount and reads 64 KiB from one file, in a child process with a timeout. A file that is
-refused (a damaged one, say) counts as an answer, not as a hang. When the source itself is offline or
-hangs, the guard waits: a restart can't bring it back. After two
-failed runs it aborts only that instance's FUSE connection and restarts it (at most every 10 minutes, and
-hourly after three attempts; only once if the mount does answer, but with an error). It finds the connection
-through `/proc/self/mountinfo`, never through the mount itself (`mountpoint -d` or `stat` would hang
-on a frozen mount). It also stops instances of sources that are no longer in the config
-(`sacd-iso-vfs-sources prune --guard`), carefully: only once the config and the names file
-have been unchanged for a minute (a file caught mid-save can't stop anything), never when the
-config lists no source at all, and it only stops them: they stay enabled and start again at the next
-boot until you run `sync`. Messages go to the journal (standing problems are
-reported once): `journalctl -u sacd-iso-vfs-guard`.
+systemd restarts an instance that crashes. `sacd-iso-vfs-guard` (a timer, every 2 minutes) looks for one that is
+alive but doesn't answer: it lists each mount and reads a piece of one track, with a time limit. If that hangs twice in a
+row, it cuts this one FUSE connection and restarts the instance. It never touches other mounts, and it waits when
+the source itself is what doesn't answer.
 
-## Start order, Docker
+It also stops the instance of a source that was removed from the configuration without `sync`. Its messages are in
+`journalctl -u sacd-iso-vfs-guard`. To check, it reads one track every 2
+minutes, so one ISO per source stays open.
 
-So that your player finds the mounts at boot, start the instances before it with a drop-in (a
-drop-in, so `make install` doesn't overwrite it):
+## Media servers: start order and Docker
+
+If a service should find the folders at boot, let it start after them:
 
 ```sh
 sudo systemctl edit sacd-iso-vfs@.service
 #   [Unit]
-#   Before=plexmediaserver.service jellyfin.service
+#   Before=jellyfin.service
 ```
 
-A player in a Docker container needs the folder bind-mounted with propagation, or sources mounted
-after the container started stay empty inside it: `-v /mnt/sacd-iso-vfs:/music:ro,rslave`
-(compose: `bind: {propagation: rslave}`).
+In Docker, bind the folder with propagation. Without it, a source mounted after the container started looks empty
+inside: `-v /mnt/sacd-iso-vfs:/music:ro,rslave` (compose: `bind: {propagation: rslave}`).
 
 ## Other details
 
@@ -355,10 +342,6 @@ after the container started stay empty inside it: `-v /mnt/sacd-iso-vfs:/music:r
 - A mount point inside its own source is refused (the mount would read itself), including through
   symlinks.
 - It always runs in the foreground; the systemd units take care of that.
-- FUSE passes no file-change notifications, so rescan in your player after adding or changing ISOs or
-  `tags.txt` files.
-- **Never run a library clean-up (removing missing files) while a source is offline**: the player would
-  drop those albums together with their play history and edits.
 
 ## What it has been tested with
 
@@ -403,32 +386,29 @@ tests/verify_disc.py "/srv/music/SACD/Album/Disc 1.iso" "/mnt/sacd-iso-vfs/root-
 
 It needs free space for the extracted disc (up to about 15 GB) and deletes it afterwards.
 
-## Upgrading
+## Upgrading and uninstalling
 
 ```sh
 git pull && make
-sudo make install                      # keeps your config and names
+sudo make install                                    # keeps the configuration and the names
 sudo systemctl daemon-reload
-sudo systemctl restart sacd-iso-vfs.target     # running instances keep the old binary until then
+sudo systemctl restart sacd-iso-vfs.target
 ```
 
-## Uninstalling
-
 ```sh
-sudo make uninstall      # stops (with the same PREFIX= as at install, if you set one)
-                         # and disables everything, removes binaries and units
+sudo make uninstall                                  # with the same PREFIX= as at installation
 sudo rm -rf /etc/sacd-iso-vfs
 ```
 
-Remove `/mnt/sacd-iso-vfs` from your player first. `make uninstall` also removes drop-ins in
-`/etc/systemd/system/sacd-iso-vfs@.service.d` (such as the player ordering above).
+`make uninstall` also removes your drop-ins for `sacd-iso-vfs@.service`.
 
-## No warranty
+## Related
 
-This is an unofficial hobby project, provided as is, without warranty of any kind (see `LICENSE`). It
-only reads your files, but keep backups. It is not affiliated with DSD-Nexus or any player's maker;
-please report problems here, not to them.
+- [audio-format-vfs](https://github.com/cyberdickerchen/audio-format-vfs) does the same for Musepack, Opus, WMA and
+  WavPack DSD files, which appear as WAV and DSF.
+- [DSD-Nexus](https://github.com/wichers/dsd-nexus) by Alexander Wichers is where this program comes from. It has more tools
+  for DSD and SACD. Please report problems with `sacd-iso-vfs` here, not there.
 
 ## Licence
 
-LGPL-2.1-or-later, see `LICENSE`; origins and the licences of bundled parts are in `NOTICE`.
+LGPL-2.1-or-later, without any warranty; see `LICENSE`. The origins and the licences of bundled parts are in `NOTICE`.
