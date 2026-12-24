@@ -6,7 +6,7 @@ Play SACD ISO images with software that only knows DSF files.
 appears in which every disc is an album of ordinary `.dsf` files, stereo and multichannel. They are decoded while
 they are being read: nothing is extracted, there is no second copy, and the ISOs are never touched.
 
-Version 0.9, the first public release.
+Version 0.9.1.
 
 - **Every track as DSF**, both areas of the disc, DST compression decoded while reading. The audio is
   bit-identical to `sacd_extract`'s in every comparison made (see
@@ -24,10 +24,11 @@ with a corrected DST decoder and a different folder layout; see `NOTICE`.
 ## Installation
 
 It needs Linux 5.8 and libfuse 3.12 or newer. It was built and tested on Debian 13 (x86-64). Other distributions should
-work but are untested, and so are the included settings for ARM and RISC-V.
+work but are untested, and so are the included settings for ARM and RISC-V. (It builds and passes its tests in a Fedora 45
+container. Install `glibc-gconv-extra` there, or Japanese and other Asian titles can't be read.)
 
 ```sh
-sudo apt install build-essential pkg-config libfuse3-dev      # to build
+sudo apt install git build-essential pkg-config libfuse3-dev  # to build
 sudo apt install fuse3 python3                                # to run
 
 git clone https://github.com/cyberdickerchen/sacd-iso-vfs.git
@@ -71,6 +72,7 @@ optional = /mnt/nas/Music/SACD       # the same, for one that may be offline
 - After changing the list of folders, run `sudo sacd-iso-vfs-sources sync`. After changing an `option`,
   `sudo systemctl restart sacd-iso-vfs.target`.
 - `optional` only means that the guard doesn't log it as a failure when the folder is away.
+- If a folder gives only I/O errors, `journalctl -u 'sacd-iso-vfs@*'` says why.
 - A disc that has only one of the two areas is always shown. Two more options: `cache_timeout=N` closes an ISO that was
   not used for N seconds (default 300), and `log_level=L` takes `quiet`, `error`, `warning`, `info` (default), `verbose`,
   `debug` or `trace`.
@@ -242,8 +244,8 @@ track 2 artist = Jennie Tourel / Leonard Bernstein / New York Philharmonic
   them as changed.
 - Robust against faulty files: a missing or empty file means the disc's own
   tags; a UTF-8 BOM is ignored; text that is not UTF-8 is read as
-  Windows-1252; lines with unknown keys, bad track numbers, empty or overlong
-  values are skipped, and the first ten logged when the file is read (at first use
+  Windows-1252; lines with unknown keys, bad track numbers, empty
+  values and values over 511 bytes are skipped, and the first ten logged when the file is read (at first use
   and after each change). Values after the 4096th are ignored. If the values would make a
   track's tag larger than 16 KB, that track keeps the disc's tags. Both are logged.
 - A `tags.txt` that can't be read (an I/O error) gives I/O errors for the tracks:
@@ -276,7 +278,8 @@ an error until it is opened again. Files that the program may not read, on a sha
 shown but give errors, and the log says so once.
 
 FUSE can't send change notifications, so software that watches folders won't notice new ISOs or an edited `tags.txt` by
-itself: start its rescan by hand.
+itself: start its rescan by hand. After editing a `tags.txt`, wait 10 seconds first: until then the old file date and size may
+still be shown.
 
 ## The guard
 

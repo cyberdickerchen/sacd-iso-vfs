@@ -50,6 +50,8 @@
 #include <stdio.h>
 #include <iconv.h>
 #include <errno.h>
+#include <stdatomic.h>
+#include <libsautil/log.h>
 
 /**
  * iconv charset names corresponding to SACD character set codes.
@@ -101,6 +103,10 @@ static char *_charset_convert(const char *input, size_t insize,
         if (errno != EINVAL) {
             return NULL;                /* out of memory or file descriptors */
         }
+        static atomic_flag told = ATOMIC_FLAG_INIT;
+        if (!atomic_flag_test_and_set(&told))
+            sa_log(NULL, SA_LOG_WARNING, "sacd-iso-vfs: this system can't convert text from %s, so some titles and file "
+                   "names are incomplete (on Fedora: install glibc-gconv-extra)\n", from[0]);
         /* Conversion not supported here: keep the ASCII part, with a mark for every other byte */
         out = (char *)sa_malloc(insize * strlen(SACD_TEXT_LOST) + 1);
         if (out) {

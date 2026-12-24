@@ -40,7 +40,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define VERSION "0.9"
+#define VERSION "0.9.1"
 
 /* =============================================================================
  * Configuration
